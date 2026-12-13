@@ -2138,6 +2138,19 @@ export const layer: Layer.Layer<
               event: ProviderAdapter.ProviderAdapterV2Event | { readonly type: "idle_flush" },
             ) {
               if (event.type === "idle_flush" || (yield* Ref.get(rootTerminalSeen))) return false;
+              if (event.type === "provider_turn.updated") {
+                // Only a running root turn's usage update batches. Its first update checks Stop
+                // ownership under the thread lock, ended or child turns can end ingestion, and
+                // coalescing an update without usage would drop the usage the projection keeps.
+                return (
+                  event.providerTurn.status === "running" &&
+                  event.providerTurn.tokenUsage !== undefined &&
+                  event.providerTurn.runAttemptId === input.attempt.id &&
+                  event.providerTurn.providerThreadId === input.providerThread.id &&
+                  event.providerTurn.id === (yield* Ref.get(eventRouting)).rootProviderTurnId &&
+                  (rootTurnOwnershipChecked || input.shouldStartProviderTurn === undefined)
+                );
+              }
               if (event.type === "turn_item.updated") {
                 // Completing an inherited item revokes its route. A later replay must not
                 // coalesce away that transition when unrelated snapshots no longer intervene.
