@@ -916,6 +916,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("composer rich text tiptap bold italic markdown styled wysiwyg")],
   },
   {
+    id: "composer-vim-mode",
+    title: msg("Vim mode"),
+    to: "/settings/chat",
+    searchTerms: [msg("composer vim vi modal normal insert motions keyboard")],
+  },
+  {
     id: "send-shortcut",
     title: msg("Send shortcut"),
     to: "/settings/chat",

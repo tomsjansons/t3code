@@ -65,6 +65,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
+  KeyboardIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -1830,6 +1831,17 @@ function OpenCommandPaletteDialog(props: {
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:open-keyboard-shortcuts",
+      searchTerms: ["keyboard", "shortcuts", "keybindings", "hotkeys", "keys", "cheatsheet"],
+      title: gt`Show keyboard shortcuts`,
+      icon: <KeyboardIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "shortcuts.toggle",
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "shortcuts");
       },
     });
   }

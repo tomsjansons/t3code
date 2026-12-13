@@ -1,0 +1,180 @@
+# Fork-only release: every push to `keyboard` builds the Linux x64 desktop AppImage, publishes it
+# as a GitHub release of this fork, and pushes an updated PKGBUILD to the small PKGBUILD repository
+# that paru reads (see packaging/fork/README.md). Upstream's release.yml stays gated on
+# pingdotgg/t3code and does not run here.
+#
+# Versions are <upstream package version>-kb.<run number>, e.g. 0.1.16-kb.7; pacman spells that
+# 0.1.16.kb.7.
+name: Fork release
+
+on:
+  push:
+    branches: [keyboard]
+  workflow_dispatch:
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: github.repository != 'pingdotgg/t3code'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      pkgver: ${{ steps.v.outputs.pkgver }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: apps/desktop/package.json
+          sparse-checkout-cone-mode: false
+      - id: v
+        run: |
+          base=$(jq -r .version apps/desktop/package.json)
+          echo "version=$base-kb.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "pkgver=$base.kb.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$base-kb.$GITHUB_RUN_NUMBER"
+
+  build:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # Builds outside pingdotgg report "dev" telemetry, as upstream's own fork builds do.
+      T3CODE_TELEMETRY_CHANNEL: dev
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/web... --filter=@t3tools/scripts...
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+      - name: Install Linux desktop build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick patchelf
+      - name: Align package versions to the release version
+        run: node scripts/update-release-package-versions.ts "$VERSION"
+      - name: Build the AppImage
+        run: |
+          # The package installs under /opt, where the app never updates itself; without
+          # GITHUB_REPOSITORY the build carries no update feed either.
+          unset GITHUB_REPOSITORY
+          vp run dist:desktop:artifact --platform linux --target AppImage --arch x64 --build-version "$VERSION" --verbose
+      - name: Collect the AppImage
+        run: |
+          mkdir -p dist
+          appimage=$(ls release/*.AppImage | head -n 1)
+          test -n "$appimage"
+          mv "$appimage" "dist/t3code-keyboard-$VERSION-x86_64.AppImage"
+          cp LICENSE dist/LICENSE
+          ls -la dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  arch:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PKGVER: ${{ needs.version.outputs.pkgver }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: packaging/fork
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage
+          path: artifact
+      - name: Update the PKGBUILD and build the package
+        run: |
+          set -euo pipefail
+          work=pkg
+          mkdir -p "$work"
+          cp packaging/fork/PKGBUILD "$work/"
+          # Sources sit next to the PKGBUILD, so makepkg checks them against the sums
+          # instead of downloading them (the release doesn't exist yet).
+          cp "artifact/t3code-keyboard-$VERSION-x86_64.AppImage" "$work/"
+          cp artifact/LICENSE "$work/t3code-keyboard-$VERSION-LICENSE"
+          cd "$work"
+          license_sum=$(sha256sum "t3code-keyboard-$VERSION-LICENSE" | cut -d' ' -f1)
+          appimage_sum=$(sha256sum "t3code-keyboard-$VERSION-x86_64.AppImage" | cut -d' ' -f1)
+          sed -i -e "s/^pkgver=.*/pkgver=$PKGVER/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          # The template lists the license first, then the AppImage.
+          sed -i -e "0,/'SKIP'/s//'$license_sum'/" -e "0,/'SKIP'/s//'$appimage_sum'/" PKGBUILD
+          ! grep -q "'SKIP'" PKGBUILD
+          useradd -m builder
+          chown -R builder .
+          su builder -c 'makepkg --printsrcinfo > .SRCINFO && makepkg -f --nodeps --noconfirm'
+          pacman -Qlp ./*.pkg.tar.zst | grep -q 'usr/bin/t3code$'
+          pacman -Qlp ./*.pkg.tar.zst | grep -q 'opt/t3code-keyboard-bin/AppRun$'
+          cat PKGBUILD .SRCINFO
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch
+          path: |
+            pkg/PKGBUILD
+            pkg/.SRCINFO
+            pkg/*.pkg.tar.zst
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build, arch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arch
+          path: arch
+      - name: Create the release
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes "Build of $GITHUB_SHA. Install with paru: see packaging/fork/README.md." \
+            "dist/t3code-keyboard-$VERSION-x86_64.AppImage" arch/*.pkg.tar.zst arch/PKGBUILD
+      # After the release exists, so paru never sees a PKGBUILD whose sources are missing.
+      - name: Push the PKGBUILD to the paru repository
+        env:
+          PKG_REPO: ${{ vars.PKGBUILD_REPOSITORY || 'tomsjansons/t3code-keyboard-pkg' }}
+          DEPLOY_KEY: ${{ secrets.PKGBUILD_REPO_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/pkg_repo)
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/pkg_repo -o IdentitiesOnly=yes"
+          git clone --depth 1 "git@github.com:$PKG_REPO.git" pkg-repo
+          mkdir -p pkg-repo/t3code-keyboard-bin
+          cp arch/PKGBUILD arch/.SRCINFO pkg-repo/t3code-keyboard-bin/
+          cd pkg-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add t3code-keyboard-bin
+          git commit -m "t3code-keyboard-bin $VERSION"
+          git push origin HEAD

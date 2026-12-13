@@ -2749,6 +2749,24 @@ code {
 }
 
 /* Selected chips (node selection from arrowing into or clicking a chip). */
+/* Vim mode: a block cursor on the character under the caret in normal mode. */
+.composer-tiptap.ProseMirror[data-vim-mode="normal"] {
+  caret-color: transparent;
+}
+
+.composer-tiptap.ProseMirror-focused .composer-vim-cursor {
+  background-color: var(--color-foreground);
+  color: var(--color-background);
+  border-radius: 1px;
+}
+
+.composer-tiptap.ProseMirror-focused .composer-vim-cursor-empty {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.2em;
+  vertical-align: text-bottom;
+}
+
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;

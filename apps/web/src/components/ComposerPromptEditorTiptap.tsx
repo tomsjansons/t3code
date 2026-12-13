@@ -63,7 +63,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import { ComposerVimExtension, composerVimMode } from "./composerVim";
+import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 
 import {
   clampCollapsedComposerCursor,
@@ -984,6 +986,30 @@ function chipSelectionDecorations({ doc, selection }: EditorState): DecorationSe
 
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 
+// Vim's own mode names stay English, like key names.
+const VIM_MODE_LABELS = { normal: "NORMAL", insert: "INSERT", visual: "VISUAL" } as const;
+
+/** Vim's mode line for the composer; absent while vim mode is off. */
+function ComposerVimModeBadge({ editor }: { editor: TiptapEditor | null }) {
+  const enabled = useClientSettings((settings) => settings.composerVimMode);
+  const mode = useEditorState({
+    editor,
+    selector: ({ editor: current }) => (current ? composerVimMode(current.state, enabled) : null),
+  });
+  if (!mode) return null;
+  return (
+    <span
+      data-testid="composer-vim-mode"
+      className={cn(
+        "pointer-events-none absolute -bottom-1 right-0 rounded-sm px-1 font-mono text-3xs leading-4 tracking-wide",
+        mode === "insert" ? "text-muted-foreground/60" : "bg-accent text-accent-foreground",
+      )}
+    >
+      {VIM_MODE_LABELS[mode]}
+    </span>
+  );
+}
+
 // Pausing native caret blink after 15s of rest keeps Chromium's compositor idle when nothing changes.
 function installSteadyIdleCaret(editor: TiptapEditor) {
   if (typeof CSS === "undefined" || !CSS.supports?.("caret-animation", "manual")) return;
@@ -1155,6 +1181,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerVimExtension.configure({ isEnabled: () => getClientSettings().composerVimMode }),
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -2555,6 +2582,7 @@ function ComposerPromptEditorTiptapInner(
                 {placeholderSuffix}
               </div>
             ) : null}
+            <ComposerVimModeBadge editor={editor} />
           </div>
         </ComposerCitationCommentContext>
       </ComposerContextRecordsContext>
