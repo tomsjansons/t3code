@@ -124,7 +124,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { useClientSettings } from "../hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -1634,6 +1634,17 @@ function OpenCommandPaletteDialog(props: {
       run: () => startTriage(triageEnvironmentId),
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-vim-mode",
+    searchTerms: ["vim", "vi", "modal", "normal mode", "composer", "keyboard"],
+    title: clientSettings.composerVimMode ? gt`Turn off vim mode` : gt`Turn on vim mode`,
+    icon: <KeyboardIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await updateClientSettings({ composerVimMode: !clientSettings.composerVimMode });
+    },
+  });
 
   const desktopBridge = window.desktopBridge;
   if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { useClientSettings } from "~/hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { formatShortcutKeyParts } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
@@ -15,6 +15,7 @@ import {
 import { Input } from "../ui/input";
 import { Kbd, KbdGroup } from "../ui/kbd";
 import { ScrollArea } from "../ui/scroll-area";
+import { Switch } from "../ui/switch";
 
 /** Vim keys the composer understands, shown while vim mode is on. */
 // Key names stay English; descriptions are translated.
@@ -75,6 +76,16 @@ export function KeyboardShortcutsPanel() {
           // The panel opens from the keyboard; typing should filter straight away.
           autoFocus
         />
+        <label className="mt-1.5 flex items-center justify-between gap-3 px-1 text-xs">
+          <T>Vim mode in the composer</T>
+          <Switch
+            checked={vimMode}
+            onCheckedChange={(checked) =>
+              void updateClientSettings({ composerVimMode: Boolean(checked) })
+            }
+            aria-label={gt`Vim mode`}
+          />
+        </label>
       </div>
       <ScrollArea scrollFade className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-2">
