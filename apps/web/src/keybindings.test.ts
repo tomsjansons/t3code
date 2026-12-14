@@ -12,6 +12,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import {
+  activeKeybindingRules,
   findStepFromShortcut,
   formatShortcutLabel,
   isRichTextBoldShortcut,
@@ -721,5 +722,41 @@ describe("findStepFromShortcut", () => {
     assert.isNull(findStepFromShortcut(event({ key: "g", ctrlKey: true }), "MacIntel"));
     assert.strictEqual(findStepFromShortcut(event({ key: "g", ctrlKey: true }), "Win32"), 1);
     assert.isNull(findStepFromShortcut(event({ key: "g", metaKey: true }), "Win32"));
+  });
+});
+
+describe("activeKeybindingRules", () => {
+  const bindings = compile([
+    {
+      shortcut: modShortcut("d"),
+      command: "diff.toggle",
+      whenAst: whenNot(whenIdentifier("terminalFocus")),
+    },
+    {
+      shortcut: modShortcut("d"),
+      command: "terminal.split",
+      whenAst: whenIdentifier("terminalFocus"),
+    },
+    { shortcut: modShortcut("b"), command: "sidebar.toggle" },
+    {
+      shortcut: modShortcut("b"),
+      command: "rightPanel.toggle",
+      whenAst: whenIdentifier("terminalFocus"),
+    },
+    {
+      shortcut: modShortcut("k"),
+      command: "commandPalette.toggle",
+      whenAst: whenIdentifier("false"),
+    },
+  ]);
+  const commands = (context: { terminalFocus: boolean }) =>
+    activeKeybindingRules(bindings, { platform: "Linux", context }).map((rule) => rule.command);
+
+  it("lists only the rules whose condition holds, in config order", () => {
+    assert.deepEqual(commands({ terminalFocus: false }), ["diff.toggle", "sidebar.toggle"]);
+  });
+
+  it("follows focus, with a later rule taking over its key", () => {
+    assert.deepEqual(commands({ terminalFocus: true }), ["terminal.split", "rightPanel.toggle"]);
   });
 });

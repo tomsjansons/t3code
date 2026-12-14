@@ -195,6 +195,30 @@ export function effectiveShortcutsForCommand(
   return effective;
 }
 
+/**
+ * The bindings a key press would reach in this context, in config order: each shortcut's winning
+ * rule (a later rule wins its key), with the shortcut as the context resolves it.
+ */
+export function activeKeybindingRules(
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutMatchOptions,
+): ResolvedKeybindingRule[] {
+  const platform = resolvePlatform(options);
+  const context = resolveContext(options);
+  const claimed = new Set<string>();
+  const active: ResolvedKeybindingRule[] = [];
+  for (let index = keybindings.length - 1; index >= 0; index -= 1) {
+    const binding = keybindings[index];
+    if (!binding || !matchesWhenClause(binding.whenAst, context)) continue;
+    const shortcut = shortcutForContext(binding, context);
+    const conflictKey = shortcutConflictKey(shortcut, platform);
+    if (claimed.has(conflictKey)) continue;
+    claimed.add(conflictKey);
+    active.push(shortcut === binding.shortcut ? binding : { ...binding, shortcut });
+  }
+  return active.reverse();
+}
+
 function findEffectiveShortcutForCommand(
   keybindings: ResolvedKeybindingsConfig,
   command: KeybindingCommand,

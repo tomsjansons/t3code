@@ -293,7 +293,10 @@ const OTHER_KEYBINDING_GROUP = {
   title: msg({ context: "keybinding group" })`Other`,
 } as const;
 
-function keybindingGroupFor(command: KeybindingCommand): { id: string; title: string | Msg } {
+export function keybindingGroupFor(command: KeybindingCommand): {
+  id: string;
+  title: string | Msg;
+} {
   const prefix = String(command).split(".")[0] ?? "";
   return (
     KEYBINDING_GROUPS.find((group) => (group.prefixes as ReadonlyArray<string>).includes(prefix)) ??
