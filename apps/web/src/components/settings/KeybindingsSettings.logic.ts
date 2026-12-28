@@ -274,13 +274,13 @@ const KEYBINDING_GROUPS = [
     title: msg("Navigation"),
     prefixes: [
       "navigation",
+      "hints",
       "sidebar",
       "rightPanel",
       "commandPalette",
       "filePicker",
       "projectSearch",
       "editor",
-      "shortcuts",
     ],
   },
   { id: "threads", title: msg("Threads"), prefixes: ["thread", "chat", "pullRequest"] },
@@ -299,10 +299,7 @@ const OTHER_KEYBINDING_GROUP = {
   title: msg({ context: "keybinding group" })`Other`,
 } as const;
 
-export function keybindingGroupFor(command: KeybindingCommand): {
-  id: string;
-  title: string | Msg;
-} {
+function keybindingGroupFor(command: KeybindingCommand): { id: string; title: string | Msg } {
   const prefix = String(command).split(".")[0] ?? "";
   return (
     KEYBINDING_GROUPS.find((group) => (group.prefixes as ReadonlyArray<string>).includes(prefix)) ??
@@ -574,6 +571,7 @@ export function buildKeybindingCommandOptions(
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
+  "hints.toggle": msg("Keyboard Hints: Toggle"),
   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
   "composer.sendBackground": msg("Composer: Start in Background"),
   "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),
@@ -613,7 +611,6 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "theme.select": msg("Theme: Select"),
   "appearance.cycle": msg("Appearance: Cycle"),
   "themeEditor.toggle": msg("Theme Editor: Toggle"),
-  "shortcuts.toggle": msg("Keyboard Shortcuts: Toggle"),
   "composer.stash": msg("Composer: Stash"),
   "composer.host": msg("Composer: Host"),
   "composer.cycleHost": msg("Composer: Cycle Host"),

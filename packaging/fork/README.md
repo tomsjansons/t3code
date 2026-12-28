@@ -1,7 +1,7 @@
 # t3code-keyboard-bin (fork package)
 
-This fork (`tomsjansons/t3code`, branch `keyboard`) adds a keyboard shortcuts panel and vim mode to
-the composer. `.github/workflows/fork-release.yml` releases every push to `keyboard`:
+This fork (`tomsjansons/t3code`, branch `keyboard`) adds keyboard hints (`Ctrl+Shift+F`) and vim
+mode in the composer. `.github/workflows/fork-release.yml` releases every push to `keyboard`:
 
 1. Builds the Linux x64 AppImage as `v<upstream version>-kb.<run>`, e.g. `v0.1.16-kb.7`.
 2. Builds the Arch package from `packaging/fork/PKGBUILD` with the new version and checksums.

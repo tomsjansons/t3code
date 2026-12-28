@@ -64,6 +64,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
 export const STATIC_KEYBINDING_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
+  "hints.toggle",
   "sidebar.toggle",
   "navigation.back",
   "navigation.forward",
@@ -96,7 +97,6 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "theme.select",
   "appearance.cycle",
   "themeEditor.toggle",
-  "shortcuts.toggle",
   "composer.stash",
   "composer.sendAlternate",
   "composer.sendBackground",

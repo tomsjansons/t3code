@@ -512,7 +512,6 @@ const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
 ]);
 const EMPTY_PROVIDER_MODELS: ServerProvider["models"] = [];
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
-import { registerShortcutContextSource } from "../shortcuts/liveShortcutContext";
 import {
   codexArtifactTemplatePromptToAppend,
   type CodexArtifactTemplate,
@@ -3381,13 +3380,6 @@ export default function ChatView(props: ChatViewProps) {
     };
   };
   const getShortcutContextStable = useStableCallback(getShortcutContext);
-  const shortcutContextView = ownerDocument.defaultView;
-  // The thread details card lists the keys that apply now; only this view knows the composer's state.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this view's shortcut context with the live shortcuts list, an external registry
-  useEffect(() => {
-    if (embedded || !shortcutContextView) return;
-    return registerShortcutContextSource(shortcutContextView, getShortcutContextStable);
-  }, [embedded, shortcutContextView, getShortcutContextStable]);
   const retainedSkillMentions = useAtomValue(serverEnvironment.skillMentionsAtom(environmentId));
   const timelineSkills = activeProviderStatus
     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)

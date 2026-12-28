@@ -1,13 +1,13 @@
 # Maintainer: Toms Jansons
 #
-# T3 Code with keyboard extras (shortcuts panel, vim mode in the composer), repackaged from the
+# T3 Code with keyboard extras (keyboard hints, vim mode in the composer), repackaged from the
 # AppImage that the fork's .github/workflows/fork-release.yml builds. That workflow rewrites
 # pkgver and sha256sums on every release and pushes this file to the PKGBUILD repository that
 # paru reads; see packaging/fork/README.md.
 pkgname=t3code-keyboard-bin
 pkgver=0.0.0
 pkgrel=1
-pkgdesc='T3 Code with a keyboard shortcuts panel and vim mode (fork of pingdotgg/t3code)'
+pkgdesc='T3 Code with keyboard hints and vim mode (fork of pingdotgg/t3code)'
 arch=('x86_64')
 url='https://github.com/tomsjansons/t3code'
 license=('MIT')

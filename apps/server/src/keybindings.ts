@@ -162,7 +162,21 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     add: defaultKeybinding("usage.period.quarter", "mod+alt+4"),
     replaceWith: defaultKeybinding("usage.period.quarter", "mod+shift+4"),
   },
+  // Keyboard hints took project search's old key, which saved configs still hold.
+  {
+    id: "projectSearch.toggle:mod+alt+f",
+    match: { key: "mod+shift+f", command: "projectSearch.toggle", when: "!terminalFocus" },
+    add: defaultKeybinding("projectSearch.toggle", "mod+alt+f"),
+    replaceWith: defaultKeybinding("hints.toggle", "mod+shift+f"),
+  },
 ];
+
+// Commands an earlier build of this fork saved to config files. Left invalid, they would warn on
+// every start and stop new defaults from being added.
+const RETIRED_COMMANDS: ReadonlySet<unknown> = new Set(["shortcuts.toggle"]);
+
+const isRetiredEntry = (entry: unknown): boolean =>
+  Predicate.hasProperty(entry, "command") && RETIRED_COMMANDS.has(entry.command);
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {
   const parsed = parseKeybindingShortcut(rule.key);
@@ -403,7 +417,8 @@ const make = Effect.gen(function* () {
 
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
-    for (const [index, entry] of decodedEntries.value.entries()) {
+    const entries = decodedEntries.value.filter((entry) => !isRetiredEntry(entry));
+    for (const [index, entry] of entries.entries()) {
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -432,7 +447,7 @@ const make = Effect.gen(function* () {
       keybindings.push(decodedRule.value);
     }
 
-    return { keybindings, issues, entries: decodedEntries.value };
+    return { keybindings, issues, entries };
   });
 
   const appliedMigrationsPath = path.join(

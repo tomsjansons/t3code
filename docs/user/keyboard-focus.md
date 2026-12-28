@@ -8,6 +8,18 @@ Press `F6` or `Shift+F6` to cycle between visible workspace areas—the Threads 
 
 In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mod+Shift+F6` instead (`Cmd` on macOS, `Ctrl` elsewhere), or run **Focus Next / Previous Workspace Area** from the command palette.
 
+## Press and scroll anything with hints
+
+Press `mod+Shift+F` (`Cmd` on macOS, `Ctrl` elsewhere), or run **Show keyboard hints** from the command palette. A letter appears on everything you can press, and a number on every area that scrolls.
+
+- **Letters** press that control, or put the cursor in that field.
+- **A number** starts scrolling that area. Each area scrolls on its own, and your cursor stays where it was. Press another number to switch areas.
+- `J` / `K` (or the arrow keys) scroll a little, `D` / `U` half a page, `Space` / `Shift+Space` a page, `H` / `L` sideways, `G G` / `G` to the top or bottom. `F` shows the letters again.
+- `J` / `K` while the letters show scroll the area you used last.
+- `Esc` closes the hints. It never stops a running agent while they are open.
+
+In a focused terminal on Linux and Windows, `Ctrl+Shift+F` searches the terminal instead; press `F6` to leave it first. Hints do not reach inside web pages in the browser panel.
+
 ## Browse threads and settings
 
 - `Tab`: Moves through each thread row and its actions.

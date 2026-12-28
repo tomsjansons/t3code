@@ -128,6 +128,7 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { showKeyboardHintsAfterPalette } from "../shortcuts/keyboardHints";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
@@ -1815,17 +1816,6 @@ function OpenCommandPaletteDialog(props: {
         useRightPanelStore.getState().open(threadRef, "subagents");
       },
     });
-    actionItems.push({
-      kind: "action",
-      value: "action:open-keyboard-shortcuts",
-      searchTerms: ["keyboard", "shortcuts", "keybindings", "hotkeys", "keys", "cheatsheet"],
-      title: gt`Show keyboard shortcuts`,
-      icon: <KeyboardIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "shortcuts.toggle",
-      run: async () => {
-        useRightPanelStore.getState().open(threadRef, "shortcuts");
-      },
-    });
   }
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {
@@ -2113,6 +2103,18 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:keyboard-hints",
+    searchTerms: ["keyboard", "hints", "scroll", "navigation", "vim", "vimium", "accessibility"],
+    title: gt`Show keyboard hints`,
+    icon: <KeyboardIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "hints.toggle",
+    run: async () => {
+      showKeyboardHintsAfterPalette();
+    },
+  });
 
   actionItems.push({
     kind: "action",

@@ -3043,3 +3043,59 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Keyboard hints (shortcuts/keyboardHints.ts): labels over the page, in the top layer. */
+[data-keyboard-hints] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  pointer-events: none;
+  color: inherit;
+}
+.keyboard-hint {
+  position: absolute;
+  padding: 0 4px;
+  border-radius: 4px;
+  font: 600 11px/16px var(--font-mono, monospace);
+  color: oklch(0.2 0.03 90);
+  background: oklch(0.88 0.16 92);
+  box-shadow: 0 0 0 1px oklch(0.2 0.03 90 / 35%);
+}
+.keyboard-hint-region {
+  padding: 0 7px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  transform: translate(-50%, 4px);
+}
+/* While an area scrolls, the others stay visible but quiet. */
+.keyboard-hint-outline:not([hidden]) ~ .keyboard-hint-region:not([data-active]) {
+  opacity: 0.6;
+}
+.keyboard-hint-outline {
+  position: absolute;
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.keyboard-hint-status {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--popover-foreground);
+  background: var(--popover);
+  transform: translateX(-50%);
+}

@@ -364,6 +364,42 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect(
+    "gives keyboard hints project search's saved default key, but not a customized one",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+        const keybindings = yield* Keybindings.Keybindings;
+        const saved: KeybindingRule = {
+          key: "mod+shift+f",
+          command: "projectSearch.toggle",
+          when: "!terminalFocus",
+        };
+        const rulesAfterSync = Effect.gen(function* () {
+          yield* keybindings.syncDefaultKeybindingsOnStartup;
+          const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+          return persisted.filter(({ command }) =>
+            /^(hints|projectSearch|shortcuts)/.test(command),
+          );
+        });
+
+        // The retired command would otherwise count as an issue and stop the sync.
+        yield* fileSystem.writeFileString(
+          keybindingsConfigPath,
+          JSON.stringify([{ key: "mod+/", command: "shortcuts.toggle" }, saved]),
+        );
+        assert.deepEqual(yield* rulesAfterSync, [
+          { key: "mod+alt+f", command: "projectSearch.toggle", when: "!terminalFocus" },
+          { key: "mod+shift+f", command: "hints.toggle", when: "!terminalFocus" },
+        ]);
+
+        // Binding the key back to project search sticks.
+        yield* fileSystem.writeFileString(keybindingsConfigPath, JSON.stringify([saved]));
+        assert.deepEqual(yield* rulesAfterSync, [saved]);
+      }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("skips conflicting default keybindings on startup and logs a detailed warning", () => {
     const messages: string[] = [];
     const logger = Logger.make(({ message }) => {

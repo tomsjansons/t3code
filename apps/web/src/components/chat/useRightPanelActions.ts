@@ -132,16 +132,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     open(activeThreadRef, "diff");
   };
   const onToggleDiffStable = useStableCallback(onToggleDiff);
-  const onToggleShortcuts = () => {
-    if (!activeThreadRef) return false;
-    const { byThreadKey, open, closeSurface } = useRightPanelStore.getState();
-    const panel = selectThreadRightPanelState(byThreadKey, activeThreadRef);
-    if (panel.isOpen && panel.activeSurfaceId === "shortcuts") {
-      closeSurface(activeThreadRef, "shortcuts");
-      return;
-    }
-    open(activeThreadRef, "shortcuts");
-  };
   const createBrowserSurface = (profileId?: string, duplicateFrom?: PreviewSessionSnapshot) => {
     if (!activeThreadRef || !canOperatePreview) return;
     void addBrowserSurface({
@@ -374,9 +364,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
     "diff.toggle": () => onToggleDiff(),
-    "shortcuts.toggle": ({ event }) => {
-      if (!event.repeat) return onToggleShortcuts();
-    },
   } satisfies ChatShortcutCommands;
 
   return {
