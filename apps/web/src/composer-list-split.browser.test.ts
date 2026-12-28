@@ -15,6 +15,8 @@ import {
   splitOrLiftListItem,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 
+import { ComposerVimExtension } from "./components/composerVim";
+
 // ProseMirror's DOM observer can flush on a timer after a test ends, which
 // throws once its DOM is gone, so every editor is acquired with `using`.
 function makeEditor(value: string): Editor & Disposable {
@@ -36,6 +38,7 @@ function makeEditor(value: string): Editor & Disposable {
       ComposerTaskItemExtension,
       ComposerCodeBlockExtension,
       ...ComposerBlockExtensions,
+      ComposerVimExtension.configure({ isEnabled: () => true }),
     ],
     content: buildDocJson(value, (name) => ({ label: name, description: null })),
   });
@@ -214,5 +217,29 @@ describe("Enter in a list item", () => {
     expect(splitOrLiftListItem(task, () => true)).toBe(true);
     expect(keepStart(task)).toBe(5);
     expect(serializeEditorDoc(task.state.doc).value).toContain("5. Keep");
+  });
+});
+
+describe("vim normal mode", () => {
+  it.each([
+    ["- a\n- b", "a", "o", "- a\n- X\n- b"],
+    ["1. a\n2. b", "b", "O", "1. a\n2. X\n3. b"],
+    ["- a\n  - b\n- c", "a", "o", "- a\n- X\n  - b\n- c"],
+    ["- a\n  - b\n- c", "b", "O", "- a\n  - X\n  - b\n- c"],
+    ["- [x] a", "a", "O", "- [ ] X\n- [x] a"],
+    ["- [x] a", "a", "o", "- [x] a\n- [ ] X"],
+    ["```ts\na\nb\n```", "a", "o", "```ts\na\nX\nb\n```"],
+    ["# a", "a", "o", "# a\nX"],
+    ["# a", "a", "O", "X\n# a"],
+  ])("opens a line in %j from %s with %s", (value, line, key, expected) => {
+    using editor = makeEditor(value);
+    placeCaret(editor, line);
+    for (const pressed of ["Escape", key]) {
+      editor.view.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: pressed, bubbles: true, cancelable: true }),
+      );
+    }
+    editor.view.dispatch(editor.state.tr.insertText("X"));
+    expect(storedDraft(editor)).toBe(expected);
   });
 });

@@ -1603,6 +1603,27 @@ function alignListItemWithSiblings(tr: Transaction, itemType: string): void {
   }
 }
 
+/**
+ * Splits the list item holding `pos` into two aligned items, moving later text on by 4 positions.
+ * The added item, before or after the original, starts unchecked. False outside a list.
+ */
+export function splitListItemAt(tr: Transaction, pos: number, added: "before" | "after"): boolean {
+  const $pos = tr.doc.resolve(pos);
+  const itemType = listItemTypeAt($pos);
+  if (!itemType) return false;
+  const { type, attrs } = $pos.node(-1);
+  const addedAttrs = {
+    ...attrs,
+    ...(itemType === "taskItem" ? { checked: false } : { space: " " }),
+  };
+  const before = added === "before";
+  tr.split(pos, 2, [{ type, attrs: before ? attrs : addedAttrs }, { type: $pos.parent.type }]);
+  if (before) tr.setNodeMarkup($pos.before(-1), undefined, addedAttrs);
+  tr.setSelection(TextSelection.create(tr.doc, before ? pos : pos + 4));
+  alignListItemWithSiblings(tr, itemType);
+  return true;
+}
+
 export function renumberFollowingItems(
   tr: Transaction,
   listPos: number,

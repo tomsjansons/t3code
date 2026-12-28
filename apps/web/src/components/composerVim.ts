@@ -1,3 +1,4 @@
+import { splitListItemAt } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { Extension } from "@tiptap/core";
 import { redo, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -77,21 +78,35 @@ function posAt(model: TextModel, index: number): number {
 function applyEdit(tr: Transaction, model: TextModel, edit: NonNullable<VimResult["edit"]>) {
   const from = posAt(model, edit.from);
   tr.delete(from, posAt(model, edit.to));
-  let pos = from;
   // Chips cannot be pasted back as text; their placeholder is dropped.
-  edit.insert
-    .replaceAll("￼", "")
-    .split("\n")
-    .forEach((line, index) => {
-      if (index > 0) {
+  const insert = edit.insert.replaceAll("￼", "");
+  if (insert.length === 0) return;
+  const $from = tr.doc.resolve(from);
+  if ($from.parent.type.spec.code) {
+    tr.insertText(insert, from);
+    return;
+  }
+  const added = insert.endsWith("\n") && $from.parentOffset === 0 ? "before" : "after";
+  let pos = from;
+  insert.split("\n").forEach((line, index) => {
+    if (index > 0) {
+      if (splitListItemAt(tr, pos, added)) {
+        pos += 4;
+      } else {
         tr.split(pos);
         pos += 2;
       }
-      if (line.length > 0) {
-        tr.insertText(line, pos);
-        pos += line.length;
-      }
-    });
+    }
+    if (line.length > 0) {
+      tr.insertText(line, pos);
+      pos += line.length;
+    }
+  });
+  // A line opened beside a heading is plain text, as Enter leaves it.
+  if (insert === "\n" && $from.parent.type.name === "heading") {
+    const opened = added === "before" ? from : pos;
+    tr.setBlockType(opened, opened, tr.doc.type.schema.nodes.paragraph!);
+  }
 }
 
 function selectionFor(doc: ProseMirrorNode, state: VimState, cursor: number) {
