@@ -5,23 +5,26 @@ import {
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
 
-import {
-  type KeybindingCommand,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import type {
+  KeybindingCommand,
+  KeybindingShortcut,
+  KeybindingWhenNode,
+  ResolvedKeybindingsConfig,
+} from "@t3tools/contracts/keybindings";
 import {
   activeKeybindingRules,
   findStepFromShortcut,
   formatShortcutLabel,
   isRichTextBoldShortcut,
+  isRichTextFormattingShortcut,
   isSidebarToggleShortcut,
+  isTerminalFindShortcut,
   isTerminalNewShortcut,
   isTerminalSplitShortcut,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
   shouldShowThreadJumpHintsForModifiers,
+  shortcutContextForCommand,
   shortcutLabelForCommand,
   terminalNavigationShortcutData,
   type ShortcutEventLike,
@@ -250,6 +253,30 @@ describe("split/new/close terminal shortcuts", () => {
       }),
     );
   });
+
+  it("labels a context-only binding in the context its own rule requires", () => {
+    const label = (
+      command: KeybindingCommand,
+      platform: string,
+      composerRequiresModifier = false,
+    ) =>
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, {
+        platform,
+        context: shortcutContextForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, {
+          platform,
+          context: { composerRequiresModifier },
+        }),
+      });
+    assert.isNull(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "terminal.split", "Linux"));
+    assert.strictEqual(label("terminal.split", "Linux"), "Ctrl+D");
+    assert.strictEqual(label("diff.toggle", "Linux"), "Ctrl+D");
+    assert.strictEqual(label("terminal.previous", "Linux"), "Ctrl+Alt+[");
+    assert.strictEqual(label("terminal.previous", "MacIntel"), "\u21e7\u2318[");
+    assert.strictEqual(label("usage.period.month", "MacIntel"), "\u2325\u23183");
+    assert.strictEqual(label("composer.sendAlternate", "Linux", true), "Ctrl+Shift+Enter");
+    // Platform identifiers keep their real values: web never gets the desktop-only jumps.
+    assert.isNull(label("thread.jump.1", "Linux"));
+  });
 });
 
 describe("thread navigation helpers", () => {
@@ -457,6 +484,19 @@ describe("resolveChatShortcutCommand", () => {
 });
 
 describe("resolveShortcutCommand", () => {
+  it("keeps the two effort shortcuts distinct on French AZERTY and Dvorak", () => {
+    const resolve = (code: string, key: string) =>
+      resolveShortcutCommand(
+        event({ code, key, ctrlKey: true, shiftKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "MacIntel", context: { composerFocus: true, editableFocus: true } },
+      );
+    assert.equal(resolve("Comma", "."), "composer.decreaseEffort");
+    assert.equal(resolve("Period", "/"), "composer.increaseEffort");
+    assert.equal(resolve("KeyW", "<"), "composer.decreaseEffort");
+    assert.equal(resolve("KeyE", ">"), "composer.increaseEffort");
+  });
+
   it("matches punctuation shortcuts by physical key across keyboard layouts", () => {
     const keybindings = compile([
       { shortcut: modShortcut("'", { shiftKey: true }), command: "diff.toggle" },
@@ -523,6 +563,13 @@ describe("isRichTextBoldShortcut", () => {
     const modB = event({ key: "b", metaKey: true });
     assert.isFalse(isRichTextBoldShortcut(modB, { isCollapsed: true }));
     assert.isFalse(isRichTextBoldShortcut(modB, null));
+  });
+});
+
+describe("isRichTextFormattingShortcut", () => {
+  it("lets app commands claim Mod+Shift+B and Mod+Shift+I before Tiptap's Mod-B and Mod-I", () => {
+    assert.isTrue(isRichTextFormattingShortcut(event({ key: "B", metaKey: true, shiftKey: true })));
+    assert.isTrue(isRichTextFormattingShortcut(event({ key: "I", ctrlKey: true, shiftKey: true })));
   });
 });
 
@@ -758,5 +805,16 @@ describe("activeKeybindingRules", () => {
 
   it("follows focus, with a later rule taking over its key", () => {
     assert.deepEqual(commands({ terminalFocus: true }), ["terminal.split", "rightPanel.toggle"]);
+  });
+});
+
+describe("isTerminalFindShortcut", () => {
+  it("opens with Ctrl+Shift+F at the F key on a non-Latin layout", () => {
+    assert.isTrue(
+      isTerminalFindShortcut(
+        event({ key: "А", code: "KeyF", ctrlKey: true, shiftKey: true }),
+        "Linux x86_64",
+      ),
+    );
   });
 });

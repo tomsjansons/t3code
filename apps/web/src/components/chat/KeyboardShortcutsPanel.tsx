@@ -39,6 +39,7 @@ const VIM_KEYS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 function ShortcutKeys({ row }: { row: KeybindingRow }) {
+  if (!row.binding) return null;
   const parts = formatShortcutKeyParts(row.binding.shortcut);
   return (
     <KbdGroup className="shrink-0">

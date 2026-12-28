@@ -4,7 +4,7 @@ import {
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
