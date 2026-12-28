@@ -226,7 +226,8 @@ function plainKey(event: KeyboardEvent): string {
 
 /**
  * Keyboard hints for one window: a letter on everything that can be pressed and a number on every
- * area that scrolls. Focus stays where it was until something is pressed.
+ * area that scrolls. Focus stays where it was until something is pressed, unless a browser page
+ * has it.
  */
 export function installKeyboardHints(
   view: Window,
@@ -294,6 +295,10 @@ export function installKeyboardHints(
     const pressable = findPressable(elements);
     const regions = findRegions(elements);
     if (pressable.length === 0 && regions.length === 0) return;
+    // A focused browser page keeps every key to itself, so the hints would hear none.
+    if (isHTMLElementOfAnyWindow(doc.activeElement) && doc.activeElement.matches("webview")) {
+      doc.activeElement.blur();
+    }
     const host = doc.createElement("div");
     host.dataset.keyboardHints = "";
     // The top layer, so labels also sit above dialogs and menus.
