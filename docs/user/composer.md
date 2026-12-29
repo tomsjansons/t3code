@@ -16,6 +16,13 @@ The composer renders Markdown live as you type and reveals raw markers when your
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
 
+## Vim keys
+
+Turn on **Vim mode** in Settings to edit prompts with Vim keys. Two keys differ from plain Vim:
+
+- `j` and `k` move by the rows you see, so a long line that wraps takes several presses. After an operator they still mean whole lines: `dj` deletes this line and the next.
+- `s` jumps anywhere in the prompt. Type `s`, then the first letters of the place you want. Every match lights up with a letter beside it; press that letter to go there, or Enter for the next match. Capitals only matter once you type one. It also works in visual mode and after an operator, such as `ds`. To replace the character under the cursor, use `cl`.
+
 ## Attach files
 
 Attach up to **100 files** per message:

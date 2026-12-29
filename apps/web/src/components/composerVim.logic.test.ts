@@ -90,6 +90,29 @@ describe("handleVimKey", () => {
     expect(type("foo bar", 5, keys("viwy"))).toMatchObject({ register: "bar", text: "foo bar" });
   });
 
+  it.each([
+    ["labels the nearest match first", "vim is visual", 4, "svia", "vim is visual", 7, "normal"],
+    // "s" would be next, but "vis" is in the text.
+    [
+      "skips letters that continue a match",
+      "vim is visual",
+      4,
+      "svid",
+      "vim is visual",
+      0,
+      "normal",
+    ],
+    ["keeps a label while more is typed", "xa xs xd xz", 0, "sxdh", "xa xs xd xz", 6, "normal"],
+    ["gives up without a match", "one two", 4, "szx", "one wo", 4, "normal"],
+    ["matches case once a capital is typed", "a A a", 0, "sAa", "a A a", 2, "normal"],
+    ["goes to the next match on Enter", "a b a b", 3, "sb\n", "a b a b", 6, "normal"],
+    ["works after an operator", "one two three", 0, "dsths", "hree", 0, "normal"],
+    ["extends a visual selection", "one two six", 0, "vssad", "ix", 0, "normal"],
+  ])("s %s", (_name, text, cursor, sequence, expected, at, mode) => {
+    const typed = keys(sequence).map((key) => (key === "\n" ? "Enter" : key));
+    expect(type(text, cursor, typed)).toMatchObject({ text: expected, cursor: at, mode });
+  });
+
   it("asks the editor to undo and redo", () => {
     const state: VimState = { ...INITIAL_VIM_STATE, mode: "normal" };
     const base = { state, text: "a", cursor: 0, register: null };

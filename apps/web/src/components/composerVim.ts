@@ -14,6 +14,9 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
   handleVimKey,
   INITIAL_VIM_STATE,
+  jumpMatches,
+  type MoveRows,
+  pendingJumpPattern,
   VIM_PASS,
   type VimRegister,
   type VimResult,
@@ -120,21 +123,57 @@ function selectionFor(doc: ProseMirrorNode, state: VimState, cursor: number) {
   return TextSelection.create(doc, posAt(model, cursor));
 }
 
+/** In visual mode the head is one past the last selected character when selecting forward. */
+function cursorIndex({ selection }: EditorState, vimState: VimState, model: TextModel): number {
+  const past = vimState.mode === "visual" && selection.head > selection.anchor;
+  return indexAt(model, past ? selection.head - 1 : selection.head);
+}
+
+/** Walks the characters' boxes, since the browser has no lookup for a wrapped line's rows. */
+function rowMover(view: EditorView, model: TextModel): MoveRows {
+  const boxAt = (index: number) => view.coordsAtPos(posAt(model, index), 1);
+  type Box = ReturnType<typeof boxAt>;
+  const middle = (box: Box) => (box.top + box.bottom) / 2;
+  return (cursor, rows, goalX) => {
+    const step = Math.sign(rows);
+    let row = boxAt(cursor);
+    const goal = goalX ?? row.left;
+    const sameRow = (box: Box) =>
+      // Hidden text has no box.
+      box.bottom === box.top || (step > 0 ? middle(box) <= row.bottom : middle(box) >= row.top);
+    const inText = (index: number) => index >= 0 && index <= model.text.length;
+    let index = cursor;
+    for (let moved = 0; moved < Math.abs(rows); moved++) {
+      let next = index;
+      while (inText(next) && sameRow(boxAt(next))) next += step;
+      if (!inText(next)) break;
+      row = boxAt(next);
+      index = next;
+      let nearest = Infinity;
+      for (; inText(next); next += step) {
+        const box = boxAt(next);
+        if (!sameRow(box)) break;
+        const distance = Math.abs(box.left - goal);
+        if (box.bottom > box.top && distance < nearest) {
+          nearest = distance;
+          index = next;
+        }
+      }
+    }
+    return { cursor: index, goalX: goal };
+  };
+}
+
 function runVimKey(view: EditorView, key: string): boolean {
   const vimState = composerVimPluginKey.getState(view.state) ?? INITIAL_VIM_STATE;
   const model = textModel(view.state.doc);
-  const { selection } = view.state;
-  // In visual mode the head is one past the last selected character when selecting forward.
-  const headPos =
-    vimState.mode === "visual" && selection.head > selection.anchor
-      ? selection.head - 1
-      : selection.head;
   const result = handleVimKey({
     state: vimState,
     key,
     text: model.text,
-    cursor: indexAt(model, headPos),
+    cursor: cursorIndex(view.state, vimState, model),
     register: unnamedRegister,
+    moveRows: rowMover(view, model),
   });
   if (result === VIM_PASS) return false;
   if (result.register) unnamedRegister = result.register;
@@ -186,6 +225,28 @@ function cursorDecorations(state: EditorState, vimState: VimState): DecorationSe
   ]);
 }
 
+/** The matches of a jump being typed, each with the letter that goes there. */
+function jumpDecorations(state: EditorState, vimState: VimState, pattern: string): Decoration[] {
+  const model = textModel(state.doc);
+  const cursor = cursorIndex(state, vimState, model);
+  return jumpMatches(model.text, cursor, pattern).flatMap(({ from, to, label }) => {
+    const end = posAt(model, to - 1) + 1;
+    const match = Decoration.inline(posAt(model, from), end, { class: "composer-vim-jump-match" });
+    if (label === null) return [match];
+    const tag = Decoration.widget(
+      end,
+      () => {
+        const element = document.createElement("span");
+        element.className = "composer-vim-jump-label";
+        element.textContent = label;
+        return element;
+      },
+      { side: -1, key: `jump-${label}` },
+    );
+    return [match, tag];
+  });
+}
+
 export interface ComposerVimOptions {
   /** Read on every key, so turning vim mode off in settings takes effect at once. */
   isEnabled: () => boolean;
@@ -210,21 +271,28 @@ export const ComposerVimExtension = Extension.create<ComposerVimOptions>({
             if (tr.docChanged && value.mode !== "insert" && tr.doc.textContent.length === 0) {
               return INITIAL_VIM_STATE;
             }
+            // A click or an outside edit ends an unfinished command.
+            if (tr.docChanged || tr.selectionSet) return { ...value, pending: "", goalX: null };
             return value;
           },
         },
         props: {
           attributes: (state): Record<string, string> => {
             if (!isEnabled()) return {};
-            const mode = composerVimPluginKey.getState(state)?.mode ?? "insert";
-            return { "data-vim-mode": mode };
+            const vimState = composerVimPluginKey.getState(state) ?? INITIAL_VIM_STATE;
+            const jumping = pendingJumpPattern(vimState) !== null;
+            return {
+              "data-vim-mode": vimState.mode,
+              ...(jumping ? { "data-vim-jump": "" } : {}),
+            };
           },
           decorations: (state) => {
             if (!isEnabled()) return DecorationSet.empty;
-            return cursorDecorations(
-              state,
-              composerVimPluginKey.getState(state) ?? INITIAL_VIM_STATE,
-            );
+            const vimState = composerVimPluginKey.getState(state) ?? INITIAL_VIM_STATE;
+            const cursor = cursorDecorations(state, vimState);
+            const pattern = pendingJumpPattern(vimState);
+            if (!pattern) return cursor;
+            return cursor.add(state.doc, jumpDecorations(state, vimState, pattern));
           },
           handleDOMEvents: {
             // Normal and visual mode own every printable key before the composer's own handling.
@@ -239,11 +307,9 @@ export const ComposerVimExtension = Extension.create<ComposerVimOptions>({
               return true;
             },
           },
-          // Insert mode's Escape comes after the composer's, which closes menus first.
+          // The composer sends every mode's Escape here, after its own, which closes menus first.
           handleKeyDown: (view, event) => {
             if (!isEnabled()) return false;
-            const mode = composerVimPluginKey.getState(view.state)?.mode ?? "insert";
-            if (mode !== "insert") return false;
             const key = normalizeKey(event);
             if (key !== "Escape") return false;
             if (!runVimKey(view, key)) return false;

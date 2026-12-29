@@ -242,4 +242,22 @@ describe("vim normal mode", () => {
     editor.view.dispatch(editor.state.tr.insertText("X"));
     expect(storedDraft(editor)).toBe(expected);
   });
+
+  it("moves by displayed rows, but operates on whole lines", () => {
+    using editor = makeEditor("aaaa bbbb cccc\ndddd");
+    const { dom } = editor.view;
+    document.body.append(dom);
+    dom.style.cssText = "font: 20px monospace; width: 5ch; white-space: pre-wrap";
+    placeCaret(editor, "aaaa", 2);
+    const press = (keys: ReadonlyArray<string>) => {
+      for (const key of keys) {
+        dom.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      }
+      return editor.state.selection.head - 1;
+    };
+    expect(press(["Escape", "j"])).toBe("aaaa b".length);
+    expect(press(["j", "k", "k"])).toBe(1);
+    press(["d", "j"]);
+    expect(editor.state.doc.textContent).toBe("");
+  });
 });

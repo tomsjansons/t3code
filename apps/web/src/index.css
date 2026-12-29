@@ -2922,6 +2922,27 @@ code {
   vertical-align: text-bottom;
 }
 
+/* A vim jump: the text dims, matches stand out, and each label covers the character after it. */
+.composer-tiptap[data-vim-jump] {
+  overflow-x: hidden;
+  color: var(--muted-foreground);
+}
+
+.composer-vim-jump-match {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--primary) 30%, transparent);
+}
+
+.composer-vim-jump-label {
+  position: absolute;
+  padding: 0 1px;
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: oklch(0.2 0.03 90);
+  background: oklch(0.88 0.16 92);
+}
+
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;

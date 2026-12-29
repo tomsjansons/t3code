@@ -17,9 +17,23 @@ export interface VimState {
   readonly pending: string;
   /** Visual mode's fixed end, as a character index. */
   readonly visualAnchor: number | null;
+  /** The x position a run of j and k keeps to while it crosses shorter rows. */
+  readonly goalX: number | null;
 }
 
-export const INITIAL_VIM_STATE: VimState = { mode: "insert", pending: "", visualAnchor: null };
+export const INITIAL_VIM_STATE: VimState = {
+  mode: "insert",
+  pending: "",
+  visualAnchor: null,
+  goalX: null,
+};
+
+/** Moves over rows as displayed, where a long line wraps onto several. */
+export type MoveRows = (
+  cursor: number,
+  rows: number,
+  goalX: number | null,
+) => { readonly cursor: number; readonly goalX: number };
 
 export interface VimResult {
   readonly state: VimState;
@@ -153,6 +167,76 @@ function findInLine(
   return i;
 }
 
+const JUMP_LABELS = "asdfghjklqwertyuiopzxcvbnmASDFGHJKLQWERTYUIOPZXCVBNM";
+const PENDING_JUMP = /^(?:[1-9]\d*)?(?:[dcy](?:[1-9]\d*)?)?s(.*)$/s;
+
+export interface JumpMatch {
+  readonly from: number;
+  readonly to: number;
+  readonly label: string | null;
+}
+
+/** What has been typed after `s`, or null when no jump is being typed. */
+export function pendingJumpPattern(state: VimState): string | null {
+  return PENDING_JUMP.exec(state.pending)?.[1] ?? null;
+}
+
+/** Where `pattern` starts; a pattern without capitals matches either case. */
+function findPattern(text: string, pattern: string): number[] {
+  const flags = pattern === pattern.toLowerCase() ? "gi" : "g";
+  const literal = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(text.matchAll(new RegExp(literal, flags)), (match) => match.index);
+}
+
+/**
+ * The matches of `s` + `pattern`, in text order. The nearest get a label that no match continues
+ * with, so the next key is either a label or more of the pattern, never both.
+ */
+export function jumpMatches(text: string, cursor: number, pattern: string): JumpMatch[] {
+  let labels = new Map<number, string>();
+  let starts: number[] = [];
+  for (let length = 1; length <= pattern.length; length++) {
+    const typed = pattern.slice(0, length);
+    const previous = labels;
+    labels = new Map();
+    starts = findPattern(text, typed);
+    const nearest = starts.toSorted((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor));
+    const free = new Set(
+      [...JUMP_LABELS].filter((label) => findPattern(text, typed + label).length === 0),
+    );
+    // A match keeps its label while more is typed, so the letter being read does not change.
+    for (const start of nearest) {
+      const label = previous.get(start);
+      if (label !== undefined && free.delete(label)) labels.set(start, label);
+    }
+    for (const start of nearest) {
+      if (labels.has(start)) continue;
+      const [label] = free;
+      if (label === undefined) break;
+      free.delete(label);
+      labels.set(start, label);
+    }
+  }
+  return starts.map((from) => ({
+    from,
+    to: from + pattern.length,
+    label: labels.get(from) ?? null,
+  }));
+}
+
+/** Reads the keys after `s`: the last one is a label, Enter for the next match, or more pattern. */
+function parseJump(text: string, cursor: number, typed: string): Motion | "incomplete" | null {
+  if (typed === "") return "incomplete";
+  const last = typed.at(-1)!;
+  const matches = jumpMatches(text, cursor, typed.slice(0, -1));
+  const target =
+    last === "\n"
+      ? (matches.find((match) => match.from > cursor) ?? matches[0])
+      : matches.find((match) => match.label === last);
+  if (target) return { to: target.from, kind: "inclusive" };
+  return last !== "\n" && findPattern(text, typed).length > 0 ? "incomplete" : null;
+}
+
 /** Parses `[count]motion` from `keys`: "incomplete" when more keys may finish it. */
 function parseMotion(
   text: string,
@@ -222,6 +306,8 @@ function parseMotion(
       if (to === null) return null;
       return { to, kind: head === "f" || head === "t" ? "inclusive" : "exclusive" };
     }
+    case "s":
+      return parseJump(text, cursor, keys.slice(1));
     default:
       return null;
   }
@@ -338,14 +424,14 @@ function lineRange(text: string, cursor: number, count: number): Range {
 
 function normal(cursor: number, text: string, extra?: Partial<VimResult>): VimResult {
   return {
-    state: { mode: "normal", pending: "", visualAnchor: null },
+    state: { mode: "normal", pending: "", visualAnchor: null, goalX: null },
     cursor: clampNormal(text, cursor),
     ...extra,
   };
 }
 
 function insertAt(cursor: number, extra?: Partial<VimResult>): VimResult {
-  return { state: { mode: "insert", pending: "", visualAnchor: null }, cursor, ...extra };
+  return { state: INITIAL_VIM_STATE, cursor, ...extra };
 }
 
 function withEdit(text: string, from: number, to: number, insert: string): string {
@@ -426,9 +512,15 @@ function splitCount(keys: string): { count: number | null; rest: string } {
   return { count: match[1] ? Number(match[1]) : null, rest: match[2] ?? "" };
 }
 
+/** `[count]j` and `[count]k` as rows down, or null for any other keys. */
+function rowsDown(rest: string, count: number): number | null {
+  return rest === "j" ? count : rest === "k" ? -count : null;
+}
+
 /**
  * Runs one key in normal or visual mode. Returns `VIM_PASS` for keys vim leaves alone
- * (Enter, chords with Ctrl/Meta other than Ctrl+R, keys typed in insert mode).
+ * (Enter, chords with Ctrl/Meta other than Ctrl+R, keys typed in insert mode). Without
+ * `moveRows`, j and k move by whole lines, as they always do after an operator.
  */
 export function handleVimKey(input: {
   readonly state: VimState;
@@ -436,9 +528,11 @@ export function handleVimKey(input: {
   readonly text: string;
   readonly cursor: number;
   readonly register: VimRegister | null;
+  readonly moveRows?: MoveRows;
 }): VimResult | typeof VIM_PASS {
-  const { state, text, register } = input;
-  const key = input.key === "Backspace" ? "h" : input.key;
+  const { state, text, register, moveRows } = input;
+  const jumpPattern = pendingJumpPattern(state);
+  let key = input.key === "Backspace" ? "h" : input.key;
   const cursor = Math.max(0, Math.min(input.cursor, text.length));
 
   if (state.mode === "insert") {
@@ -446,6 +540,14 @@ export function handleVimKey(input: {
     // Leaving insert mode steps back onto the last typed character.
     const back = cursor > lineStart(text, cursor) ? cursor - 1 : cursor;
     return normal(back, text);
+  }
+
+  if (jumpPattern !== null) {
+    if (input.key === "Shift" || input.key === "CapsLock") return VIM_PASS;
+    if (input.key === "Enter") key = "\n";
+    else if (input.key === "Backspace" && jumpPattern !== "") {
+      return { state: { ...state, pending: state.pending.slice(0, -1) }, cursor };
+    } else if (input.key.length !== 1) return { state: { ...state, pending: "" }, cursor };
   }
 
   if (key === "Escape") {
@@ -462,7 +564,7 @@ export function handleVimKey(input: {
   const cancel = (): VimResult => ({ state: { ...state, pending: "" }, cursor });
 
   if (state.mode === "visual")
-    return visualKey(state, keys, text, cursor, register, pendingOnly, cancel);
+    return visualKey(state, keys, text, cursor, register, moveRows, pendingOnly, cancel);
 
   const { count: firstCount, rest } = splitCount(keys);
   if (rest === "") return pendingOnly();
@@ -501,6 +603,13 @@ export function handleVimKey(input: {
       range = { ...range, to: Math.min(range.to, Math.max(lineEnd(text, cursor), range.from)) };
     }
     return operate(head, range, text);
+  }
+
+  const rows = rowsDown(rest, count);
+  if (rows !== null && moveRows) {
+    const moved = moveRows(cursor, rows, state.goalX);
+    const result = normal(moved.cursor, text);
+    return { ...result, state: { ...result.state, goalX: moved.goalX } };
   }
 
   const motion = parseMotion(text, cursor, rest, head === "G" ? (firstCount ?? 0) : count);
@@ -542,12 +651,6 @@ export function handleVimKey(input: {
         text,
       );
     }
-    case "s":
-      return operate(
-        "c",
-        { from: cursor, to: Math.min(lineEnd(text, cursor), cursor + count), linewise: false },
-        text,
-      );
     case "S":
       return operate("c", lineRange(text, cursor, count), text);
     case "D":
@@ -603,7 +706,12 @@ export function handleVimKey(input: {
     }
     case "v":
       return {
-        state: { mode: "visual", pending: "", visualAnchor: clampNormal(text, cursor) },
+        state: {
+          mode: "visual",
+          pending: "",
+          visualAnchor: clampNormal(text, cursor),
+          goalX: null,
+        },
         cursor: clampNormal(text, cursor),
       };
     case "g":
@@ -619,6 +727,7 @@ function visualKey(
   text: string,
   cursor: number,
   register: VimRegister | null,
+  moveRows: MoveRows | undefined,
   pendingOnly: () => VimResult,
   cancel: () => VimResult,
 ): VimResult {
@@ -636,7 +745,6 @@ function visualKey(
     case "x":
       return operate("d", selection, text);
     case "c":
-    case "s":
       return operate("c", selection, text);
     case "y":
       return operate("y", selection, text);
@@ -650,7 +758,10 @@ function visualKey(
       });
     }
     case "o":
-      return { state: { ...state, pending: "", visualAnchor: cursor }, cursor: anchor };
+      return {
+        state: { ...state, pending: "", visualAnchor: cursor, goalX: null },
+        cursor: anchor,
+      };
     case "v":
       return normal(cursor, text);
     case "i":
@@ -659,10 +770,18 @@ function visualKey(
       if (object === "incomplete") return pendingOnly();
       if (!object || object.to <= object.from) return cancel();
       return {
-        state: { ...state, pending: "", visualAnchor: object.from },
+        state: { ...state, pending: "", visualAnchor: object.from, goalX: null },
         cursor: object.to - 1,
       };
     }
+  }
+  const rows = rowsDown(rest, firstCount ?? 1);
+  if (rows !== null && moveRows) {
+    const moved = moveRows(cursor, rows, state.goalX);
+    return {
+      state: { ...state, pending: "", goalX: moved.goalX },
+      cursor: clampNormal(text, moved.cursor),
+    };
   }
   const motion = parseMotion(
     text,
@@ -672,5 +791,8 @@ function visualKey(
   );
   if (motion === "incomplete") return pendingOnly();
   if (!motion) return cancel();
-  return { state: { ...state, pending: "" }, cursor: clampNormal(text, motion.to) };
+  return {
+    state: { ...state, pending: "", goalX: null },
+    cursor: clampNormal(text, motion.to),
+  };
 }
