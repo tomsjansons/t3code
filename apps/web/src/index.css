@@ -39,10 +39,20 @@
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
 
+/* Keyboard hints hover without a mouse by setting `data-hint-hover`, since nothing else can turn
+   `:hover` on. Otherwise this is Tailwind's own variant. */
+@custom-variant hover {
+  &:is(:hover, [data-hint-hover]) {
+    @media (hover: hover) {
+      @slot;
+    }
+  }
+}
+
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {
-    &:hover {
+    &:is(:hover, [data-hint-hover]) {
       @slot;
     }
   }
@@ -3068,6 +3078,10 @@ code {
   color: oklch(0.2 0.03 90);
   background: oklch(0.88 0.16 92);
   box-shadow: 0 0 0 1px oklch(0.2 0.03 90 / 35%);
+}
+.keyboard-hint-hover {
+  color: oklch(0.2 0.03 220);
+  background: oklch(0.86 0.11 205);
 }
 .keyboard-hint-region {
   padding: 0 7px;

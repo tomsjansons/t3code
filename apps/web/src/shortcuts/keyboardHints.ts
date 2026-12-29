@@ -34,9 +34,15 @@ const PRESSABLE_SELECTOR = [
 // Elements a mouse press would put the caret or keyboard in, rather than activate.
 const FOCUS_ONLY_SELECTOR =
   'textarea, webview, iframe, [contenteditable="true"], [contenteditable="plaintext-only"], input:not([type="button"], [type="checkbox"], [type="color"], [type="file"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"])';
+// Tailwind classes that show an element while its `group` is hovered.
+const HOVER_REVEAL = /(?:^|:)group-(?:any-)?hover(\/[\w-]+)?:opacity-100$/;
+const HOVER_CARD_SELECTOR = '[data-slot="preview-card-trigger"]';
+// How long after a hover, and after a card it opened, new controls take to show.
+const REVEAL_SCANS_MS = [50, 250];
 const MAX_REGIONS = 9;
 const MIN_REGION_PX = 48;
 const LINE_PX = 60;
+const HINT_PX = 16;
 const SAME_BOX_PX = 4;
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
@@ -45,10 +51,21 @@ interface Point {
   readonly y: number;
 }
 
+interface Hoverable {
+  /** What reacts to the mouse. */
+  readonly element: HTMLElement;
+  /** The part of it the mouse would be over. */
+  readonly target: HTMLElement;
+  /** The control that appears, or the element itself when a card opens beside it. */
+  readonly anchor: HTMLElement;
+}
+
 interface Hint {
   readonly element: HTMLElement;
   readonly label: string;
   readonly tag: HTMLElement;
+  /** Set on hints that hover instead of press. */
+  readonly hover?: Hoverable;
 }
 
 interface Session {
@@ -57,10 +74,16 @@ interface Session {
   readonly outline: HTMLElement;
   readonly hints: ReadonlyArray<Hint>;
   readonly regions: ReadonlyArray<Hint>;
+  /** What was there before the hover, whose hints are left out; null while every hint shows. */
+  readonly beforeHover: ReadonlySet<HTMLElement> | null;
   typed: string;
   /** The area being scrolled; null while the letters show. */
   scrolling: HTMLElement | null;
   pendingG: boolean;
+}
+
+function isOwnHost(node: Node): boolean {
+  return isHTMLElementOfAnyWindow(node) && node.dataset.keyboardHints !== undefined;
 }
 
 function* elementsIn(root: Document | ShadowRoot): Generator<HTMLElement> {
@@ -105,6 +128,101 @@ function reachablePoint(element: HTMLElement): Point | null {
   });
   const points = [at(0.5, 0.5), at(0.1, 0.5), at(0.9, 0.5), at(0.5, 0.1), at(0.5, 0.9)];
   return points.find((point) => containsAcrossShadows(element, elementAt(doc, point))) ?? null;
+}
+
+/** Whether a mouse over `anchor`, itself hidden or not, would be over `element`. */
+function hoverReaches({ element, anchor }: Hoverable): boolean {
+  const { left, top, width, height } = anchor.getBoundingClientRect();
+  if (width < 1 || height < 1) return false;
+  const point = { x: left + width / 2, y: top + height / 2 };
+  return containsAcrossShadows(element, elementAt(anchor.ownerDocument, point));
+}
+
+/** What to hover so that the hidden `control` appears. */
+function findRevealer(control: HTMLElement): Hoverable | null {
+  for (let node: HTMLElement | null = control; node; node = node.parentElement) {
+    for (const token of node.classList) {
+      const match = HOVER_REVEAL.exec(token);
+      if (!match) continue;
+      const target = node.parentElement;
+      const group = target?.closest<HTMLElement>(`.${CSS.escape(`group${match[1] ?? ""}`)}`);
+      if (target && group) return { element: group, target, anchor: control };
+    }
+  }
+  return null;
+}
+
+function findHoverable(elements: ReadonlyArray<HTMLElement>): Hoverable[] {
+  const found: Hoverable[] = [];
+  const groups = new Set<HTMLElement>();
+  for (const element of elements) {
+    if (element.matches(HOVER_CARD_SELECTOR)) {
+      if (
+        element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        reachablePoint(element)
+      )
+        found.push({ element, target: element, anchor: element });
+      continue;
+    }
+    if (
+      !element.matches(PRESSABLE_SELECTOR) ||
+      // Drag handles do nothing when pressed.
+      element.matches(':disabled, [aria-disabled="true"], .cursor-grab') ||
+      !element.checkVisibility({ visibilityProperty: true }) ||
+      element.checkVisibility({ opacityProperty: true })
+    )
+      continue;
+    const hoverable = findRevealer(element);
+    if (!hoverable || groups.has(hoverable.element) || !hoverReaches(hoverable)) continue;
+    groups.add(hoverable.element);
+    found.push(hoverable);
+  }
+  return found;
+}
+
+/**
+ * Hovers `target` without a mouse until the returned function runs. Scripts get the events a mouse
+ * would send; styles cannot be told, so index.css lets `data-hint-hover` count as `:hover`.
+ */
+function holdHover(target: HTMLElement): () => void {
+  const path: HTMLElement[] = [];
+  for (let node: Node | null = target; node;) {
+    if (isHTMLElementOfAnyWindow(node)) path.push(node);
+    node = isShadowRootOfAnyWindow(node) ? node.host : node.parentNode;
+  }
+  const rect = target.getBoundingClientRect();
+  const init = {
+    bubbles: true,
+    composed: true,
+    view: target.ownerDocument.defaultView,
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+  };
+  const send = (step: "over" | "enter" | "move" | "out" | "leave") => {
+    // Enter and leave do not bubble: each element hears its own.
+    const single = step === "enter" || step === "leave";
+    for (const element of single ? path : [target]) {
+      const own = { ...init, bubbles: !single };
+      element.dispatchEvent(
+        new PointerEvent(`pointer${step}`, {
+          ...own,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+        }),
+      );
+      element.dispatchEvent(new MouseEvent(`mouse${step}`, own));
+    }
+  };
+  for (const element of path) element.dataset.hintHover = "";
+  send("over");
+  send("enter");
+  send("move");
+  return () => {
+    for (const element of path) delete element.dataset.hintHover;
+    send("out");
+    send("leave");
+  };
 }
 
 function scrolls(element: HTMLElement): boolean {
@@ -225,9 +343,9 @@ function plainKey(event: KeyboardEvent): string {
 }
 
 /**
- * Keyboard hints for one window: a letter on everything that can be pressed and a number on every
- * area that scrolls. Focus stays where it was until something is pressed, unless a browser page
- * has it.
+ * Keyboard hints for one window: a letter on everything that can be pressed or hovered and a number
+ * on every area that scrolls. Focus stays where it was until something is pressed, unless a browser
+ * page has it.
  */
 export function installKeyboardHints(
   view: Window,
@@ -239,6 +357,41 @@ export function installKeyboardHints(
   let lastRegion: HTMLElement | null = null;
   // The chord that opens the hints also closes them, but first reaches the open session.
   let closedHintsOn: KeyboardEvent | null = null;
+  /** Outlives the hints, so a revealed control stays while its menu is open. */
+  let hover: { readonly target: HTMLElement; readonly end: () => void } | null = null;
+
+  const endHover = () => {
+    hover?.end();
+    hover = null;
+  };
+
+  const startHover = (target: HTMLElement) => {
+    endHover();
+    const release = holdHover(target);
+    const onPointerMove = (event: PointerEvent) => {
+      // Layout changes under a resting mouse also send moves, without any movement.
+      if (!event.isTrusted || (event.movementX === 0 && event.movementY === 0)) return;
+      if (session?.beforeHover) close();
+      endHover();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (session || MODIFIER_KEYS.has(event.key) || event.ctrlKey || event.metaKey || event.altKey)
+        return;
+      if (!target.querySelector('[data-popup-open], [aria-expanded="true"]')) endHover();
+    };
+    view.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+    view.addEventListener("keydown", onKey, true);
+    view.addEventListener("blur", endHover);
+    hover = {
+      target,
+      end: () => {
+        view.removeEventListener("pointermove", onPointerMove, true);
+        view.removeEventListener("keydown", onKey, true);
+        view.removeEventListener("blur", endHover);
+        release();
+      },
+    };
+  };
 
   const close = () => {
     stopSession?.();
@@ -249,18 +402,25 @@ export function installKeyboardHints(
 
   const place = () => {
     if (!session) return;
-    const { hints, regions, scrolling, typed, outline } = session;
+    const { hints, regions, scrolling, typed, outline, beforeHover } = session;
     // Read every box before writing any style, so a page of hints costs one layout.
-    const boxes = [...hints, ...regions].map(({ element }) => ({
-      rect: element.getBoundingClientRect(),
-      reachable: element.isConnected && reachablePoint(element) !== null,
+    const boxes = [...hints, ...regions].map(({ element, hover }) => ({
+      rect: (hover?.anchor ?? element).getBoundingClientRect(),
+      reachable:
+        element.isConnected && (hover ? hoverReaches(hover) : reachablePoint(element) !== null),
     }));
-    [...hints, ...regions].forEach(({ label, tag, element }, index) => {
+    [...hints, ...regions].forEach(({ label, tag, element, hover }, index) => {
       const { rect, reachable } = boxes[index]!;
       const isRegion = index >= hints.length;
       tag.hidden = !reachable || (!isRegion && (scrolling !== null || !label.startsWith(typed)));
       tag.style.left = `${Math.max(rect.left, 0)}px`;
       tag.style.top = `${Math.max(rect.top, 0)}px`;
+      // What appears is mostly small icons, so their letters go above to keep them readable.
+      if (beforeHover && !isRegion && rect.top >= HINT_PX) {
+        tag.style.top = `${rect.top - HINT_PX}px`;
+      }
+      // A card's trigger can also be pressed, and that hint has the left corner.
+      if (hover?.anchor === element) tag.style.left = `${rect.right}px`;
       if (isRegion) {
         tag.style.left = `${Math.max(rect.left, 0) + rect.width / 2}px`;
         tag.toggleAttribute("data-active", element === scrolling);
@@ -284,17 +444,21 @@ export function installKeyboardHints(
             "J/K scroll, D/U half a page, GG/G to the ends, 1–9 another area, F hints, Esc closes",
           ),
         )
-      : session.regions.length > 0
-        ? m(msg("Type letters to press, 1–9 to scroll that area, Esc closes"))
-        : m(msg("Type letters to press, Esc closes"));
+      : session.beforeHover
+        ? m(msg("Hovering: letters press what appeared, Backspace shows all hints, Esc closes"))
+        : session.regions.length > 0
+          ? m(msg("Type letters to press or hover, 1–9 to scroll that area, Esc closes"))
+          : m(msg("Type letters to press or hover, Esc closes"));
   };
 
-  const open = () => {
+  const open = (beforeHover: ReadonlySet<HTMLElement> | null = null) => {
     close();
+    if (hover && !hover.target.isConnected) endHover();
     const elements = [...elementsIn(doc)];
-    const pressable = findPressable(elements);
+    const pressable = findPressable(elements).filter((element) => !beforeHover?.has(element));
+    const hoverable = beforeHover ? [] : findHoverable(elements);
     const regions = findRegions(elements);
-    if (pressable.length === 0 && regions.length === 0) return;
+    if (!beforeHover && pressable.length + hoverable.length + regions.length === 0) return;
     // A focused browser page keeps every key to itself, so the hints would hear none.
     if (isHTMLElementOfAnyWindow(doc.activeElement) && doc.activeElement.matches("webview")) {
       doc.activeElement.blur();
@@ -317,21 +481,28 @@ export function installKeyboardHints(
     status.className = "keyboard-hint-status";
     status.setAttribute("role", "status");
     host.append(outline, status);
-    const labels = hintLabels(pressable.length);
+    const labels = hintLabels(pressable.length + hoverable.length);
     session = {
       host,
       status,
       outline,
-      hints: pressable.map((element, index) => ({
-        element,
-        label: labels[index]!,
-        tag: tagFor(labels[index]!, "press"),
-      })),
+      hints: [
+        ...pressable.map((element, index) => ({
+          element,
+          label: labels[index]!,
+          tag: tagFor(labels[index]!, "press"),
+        })),
+        ...hoverable.map((hover, index) => {
+          const label = labels[pressable.length + index]!;
+          return { element: hover.element, label, tag: tagFor(label, "hover"), hover };
+        }),
+      ],
       regions: regions.map((element, index) => ({
         element,
         label: String(index + 1),
         tag: tagFor(String(index + 1), "region"),
       })),
+      beforeHover,
       typed: "",
       scrolling: null,
       pendingG: false,
@@ -381,9 +552,39 @@ export function installKeyboardHints(
     )[0];
   };
 
+  /** Hovers, then leaves hints only on what that brought up. */
+  const hoverAndHint = (target: HTMLElement) => {
+    if (!session) return;
+    const before = new Set(
+      session.hints.filter(({ hover }) => !hover).map(({ element }) => element),
+    );
+    startHover(target);
+    open(before);
+    const scan = () => {
+      // Not under a half-typed label, whose letters could move.
+      if (session?.beforeHover === before && !session.typed && !session.scrolling) open(before);
+    };
+    const scanSoon = () => {
+      for (const delay of REVEAL_SCANS_MS) view.setTimeout(scan, delay);
+    };
+    scanSoon();
+    // Cards open later, each in a container of its own at the end of the page.
+    const cards = new MutationObserver((records) => {
+      if (session?.beforeHover !== before) cards.disconnect();
+      else if (records.some(({ addedNodes }) => [...addedNodes].some((node) => !isOwnHost(node))))
+        scanSoon();
+    });
+    cards.observe(doc.body, { childList: true });
+  };
+
   const typeHint = (key: string) => {
     if (!session) return;
     if (key === "Backspace") {
+      if (session.beforeHover && session.typed === "") {
+        endHover();
+        open();
+        return;
+      }
       session.typed = session.typed.slice(0, -1);
       place();
       return;
@@ -392,9 +593,15 @@ export function installKeyboardHints(
     const typed = session.typed + key;
     const matching = session.hints.filter(({ label }) => label.startsWith(typed));
     if (matching.length === 0) return;
-    if (matching[0]!.label === typed) {
+    const [{ element, hover: hoverable, label }] = matching as [Hint];
+    if (label === typed) {
+      if (hoverable) {
+        hoverAndHint(hoverable.target);
+        return;
+      }
       close();
-      press(matching[0]!.element);
+      press(element);
+      if (!hover?.target.contains(element)) endHover();
       return;
     }
     session.typed = typed;
@@ -406,6 +613,7 @@ export function installKeyboardHints(
     if (event.ctrlKey || event.metaKey || event.altKey) {
       if (session.scrolling === null) closedHintsOn = event;
       close();
+      endHover();
       return false;
     }
     event.preventDefault();
@@ -413,6 +621,7 @@ export function installKeyboardHints(
     const key = plainKey(event);
     if (key === "Escape") {
       close();
+      endHover();
       return;
     }
     const region = session.regions.find(({ label }) => label === key)?.element;
@@ -458,10 +667,15 @@ export function installKeyboardHints(
   );
 
   return {
-    toggle: () => (session && session.scrolling === null ? close() : open()),
+    toggle: () => {
+      if (!session || session.scrolling) return open();
+      close();
+      endHover();
+    },
     dispose: () => {
       unregisterToggle();
       close();
+      endHover();
     },
   };
 }
