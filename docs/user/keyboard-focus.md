@@ -14,6 +14,7 @@ Press `mod+Shift+F` (`Cmd` on macOS, `Ctrl` elsewhere), or run **Show keyboard h
 
 - **Yellow letters** press that control, or put the cursor in that field.
 - **Blue letters** hover, where buttons or a preview card only appear under the mouse. New letters then show on just what appeared. `Backspace` goes back to all hints. The hover ends when you press `Esc`, move the mouse, or carry on typing.
+- **`Shift` with the last letter** right-clicks instead, which opens the control's context menu if it has one.
 - **A number** starts scrolling that area. Each area scrolls on its own, and your cursor stays where it was. Press another number to switch areas.
 - `J` / `K` (or the arrow keys) scroll a little, `D` / `U` half a page, `Space` / `Shift+Space` a page, `H` / `L` sideways, `G G` / `G` to the top or bottom. `F` shows the letters again.
 - `J` / `K` while the letters show scroll the area you used last.

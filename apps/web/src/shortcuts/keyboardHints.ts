@@ -275,16 +275,37 @@ function findRegions(elements: ReadonlyArray<HTMLElement>): HTMLElement[] {
     });
 }
 
+function focusForPress(element: HTMLElement) {
+  if (element.matches(TERMINAL_SELECTOR)) {
+    element.closest("[data-terminal-owner]")?.querySelector("textarea")?.focus();
+  } else {
+    element.focus({ preventScroll: true });
+  }
+}
+
+/** Opens the context menu of `target`, below `anchor`. */
+function openContextMenu(target: HTMLElement, anchor: HTMLElement) {
+  const rect = anchor.getBoundingClientRect();
+  target.dispatchEvent(
+    // A PointerEvent keeps button -1, which contextMenuSourceOf reads as opened from the keyboard.
+    new PointerEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: target.ownerDocument.defaultView,
+      button: -1,
+      clientX: rect.left,
+      clientY: rect.bottom,
+    }),
+  );
+}
+
 function press(element: HTMLElement) {
   const view = element.ownerDocument.defaultView;
   const point = reachablePoint(element);
   if (!view || !point) return;
-  if (element.matches(TERMINAL_SELECTOR)) {
-    element.closest("[data-terminal-owner]")?.querySelector("textarea")?.focus();
-    return;
-  }
-  element.focus({ preventScroll: true });
-  if (element.matches(FOCUS_ONLY_SELECTOR)) return;
+  focusForPress(element);
+  if (element.matches(TERMINAL_SELECTOR) || element.matches(FOCUS_ONLY_SELECTOR)) return;
   if (element.matches("select")) {
     (element as HTMLSelectElement).showPicker();
     return;
@@ -445,10 +466,18 @@ export function installKeyboardHints(
           ),
         )
       : session.beforeHover
-        ? m(msg("Hovering: letters press what appeared, Backspace shows all hints, Esc closes"))
+        ? m(
+            msg(
+              "Hovering: letters press what appeared, Shift right-clicks, Backspace shows all hints, Esc closes",
+            ),
+          )
         : session.regions.length > 0
-          ? m(msg("Type letters to press or hover, 1–9 to scroll that area, Esc closes"))
-          : m(msg("Type letters to press or hover, Esc closes"));
+          ? m(
+              msg(
+                "Type letters to press or hover, Shift to right-click, 1–9 to scroll that area, Esc closes",
+              ),
+            )
+          : m(msg("Type letters to press or hover, Shift to right-click, Esc closes"));
   };
 
   const open = (beforeHover: ReadonlySet<HTMLElement> | null = null) => {
@@ -577,7 +606,8 @@ export function installKeyboardHints(
     cards.observe(doc.body, { childList: true });
   };
 
-  const typeHint = (key: string) => {
+  /** Shift on the letter that completes a label right-clicks. */
+  const typeHint = (key: string, shiftKey: boolean) => {
     if (!session) return;
     if (key === "Backspace") {
       if (session.beforeHover && session.typed === "") {
@@ -595,6 +625,13 @@ export function installKeyboardHints(
     if (matching.length === 0) return;
     const [{ element, hover: hoverable, label }] = matching as [Hint];
     if (label === typed) {
+      if (shiftKey) {
+        close();
+        if (!hoverable) focusForPress(element);
+        openContextMenu(hoverable?.target ?? element, hoverable?.anchor ?? element);
+        if (!hover?.target.contains(element)) endHover();
+        return;
+      }
       if (hoverable) {
         hoverAndHint(hoverable.target);
         return;
@@ -632,7 +669,7 @@ export function installKeyboardHints(
     if (session.scrolling === null) {
       const target = key === "j" || key === "k" ? defaultRegion() : undefined;
       if (!target) {
-        typeHint(key.toLowerCase() === key || key.length > 1 ? key : key.toLowerCase());
+        typeHint(key.length > 1 ? key : key.toLowerCase(), event.shiftKey);
         return;
       }
       startScrolling(target);
