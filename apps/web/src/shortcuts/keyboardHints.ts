@@ -2,7 +2,14 @@ import { msg, type M } from "gt-react";
 
 import { isHTMLElementOfAnyWindow, isShadowRootOfAnyWindow } from "../lib/ownerWindow";
 import { registerCommands, registerMenuAction } from "./dispatcher";
-import { hintLabels, isHintLetter, type ScrollMove, scrollMoveForKey } from "./keyboardHints.logic";
+import {
+  hintLabels,
+  isHintLetter,
+  type ScrollMove,
+  scrollMoveForKey,
+  separateLabels,
+  type Size,
+} from "./keyboardHints.logic";
 
 const TERMINAL_SELECTOR = "[data-terminal-owner] canvas";
 const PRESSABLE_SELECTOR = [
@@ -42,7 +49,7 @@ const REVEAL_SCANS_MS = [50, 250];
 const MAX_REGIONS = 9;
 const MIN_REGION_PX = 48;
 const LINE_PX = 60;
-const HINT_PX = 16;
+const REGION_INSET_PX = 4;
 const SAME_BOX_PX = 4;
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
@@ -74,6 +81,8 @@ interface Session {
   readonly outline: HTMLElement;
   readonly hints: ReadonlyArray<Hint>;
   readonly regions: ReadonlyArray<Hint>;
+  /** Of every hint's tag, then of every region's. */
+  readonly tagSizes: ReadonlyArray<Size>;
   /** What was there before the hover, whose hints are left out; null while every hint shows. */
   readonly beforeHover: ReadonlySet<HTMLElement> | null;
   typed: string;
@@ -423,29 +432,37 @@ export function installKeyboardHints(
 
   const place = () => {
     if (!session) return;
-    const { hints, regions, scrolling, typed, outline, beforeHover } = session;
+    const { hints, regions, tagSizes, scrolling, typed, outline, beforeHover } = session;
+    const placed: Array<{ tag: HTMLElement; left: number; top: number } & Size> = [];
     // Read every box before writing any style, so a page of hints costs one layout.
-    const boxes = [...hints, ...regions].map(({ element, hover }) => ({
-      rect: (hover?.anchor ?? element).getBoundingClientRect(),
-      reachable:
-        element.isConnected && (hover ? hoverReaches(hover) : reachablePoint(element) !== null),
-    }));
-    [...hints, ...regions].forEach(({ label, tag, element, hover }, index) => {
-      const { rect, reachable } = boxes[index]!;
+    const reachable = [...hints, ...regions].map(({ element, tag, hover }, index) => {
+      if (!element.isConnected || (scrolling && index < hints.length)) return false;
+      if (hover ? !hoverReaches(hover) : reachablePoint(element) === null) return false;
+      const rect = (hover?.anchor ?? element).getBoundingClientRect();
+      const { width, height } = tagSizes[index]!;
+      let left = Math.max(rect.left, 0);
+      let top = Math.max(rect.top, 0);
+      if (index >= hints.length) {
+        left += (rect.width - width) / 2;
+        top += REGION_INSET_PX;
+      } else {
+        // What appears is mostly small icons, so their letters go above to keep them readable.
+        if (beforeHover && rect.top >= height) top = rect.top - height;
+        // A card's trigger can also be pressed, and that hint has the left corner.
+        if (hover?.anchor === element) left = rect.right;
+      }
+      placed.push({ tag, left, top, width, height });
+      return true;
+    });
+    const positions = separateLabels(placed, { width: view.innerWidth, height: view.innerHeight });
+    placed.forEach(({ tag }, index) => {
+      tag.style.left = `${positions[index]!.left}px`;
+      tag.style.top = `${positions[index]!.top}px`;
+    });
+    [...hints, ...regions].forEach(({ label, tag, element }, index) => {
       const isRegion = index >= hints.length;
-      tag.hidden = !reachable || (!isRegion && (scrolling !== null || !label.startsWith(typed)));
-      tag.style.left = `${Math.max(rect.left, 0)}px`;
-      tag.style.top = `${Math.max(rect.top, 0)}px`;
-      // What appears is mostly small icons, so their letters go above to keep them readable.
-      if (beforeHover && !isRegion && rect.top >= HINT_PX) {
-        tag.style.top = `${rect.top - HINT_PX}px`;
-      }
-      // A card's trigger can also be pressed, and that hint has the left corner.
-      if (hover?.anchor === element) tag.style.left = `${rect.right}px`;
-      if (isRegion) {
-        tag.style.left = `${Math.max(rect.left, 0) + rect.width / 2}px`;
-        tag.toggleAttribute("data-active", element === scrolling);
-      }
+      tag.hidden = !reachable[index] || (!isRegion && !label.startsWith(typed));
+      if (isRegion) tag.toggleAttribute("data-active", element === scrolling);
     });
     outline.hidden = scrolling === null;
     if (scrolling) {
@@ -511,33 +528,36 @@ export function installKeyboardHints(
     status.setAttribute("role", "status");
     host.append(outline, status);
     const labels = hintLabels(pressable.length + hoverable.length);
+    const hints: Hint[] = [
+      ...pressable.map((element, index) => ({
+        element,
+        label: labels[index]!,
+        tag: tagFor(labels[index]!, "press"),
+      })),
+      ...hoverable.map((hover, index) => {
+        const label = labels[pressable.length + index]!;
+        return { element: hover.element, label, tag: tagFor(label, "hover"), hover };
+      }),
+    ];
+    const regionHints: Hint[] = regions.map((element, index) => ({
+      element,
+      label: String(index + 1),
+      tag: tagFor(String(index + 1), "region"),
+    }));
+    doc.body.append(host);
+    host.showPopover();
     session = {
       host,
       status,
       outline,
-      hints: [
-        ...pressable.map((element, index) => ({
-          element,
-          label: labels[index]!,
-          tag: tagFor(labels[index]!, "press"),
-        })),
-        ...hoverable.map((hover, index) => {
-          const label = labels[pressable.length + index]!;
-          return { element: hover.element, label, tag: tagFor(label, "hover"), hover };
-        }),
-      ],
-      regions: regions.map((element, index) => ({
-        element,
-        label: String(index + 1),
-        tag: tagFor(String(index + 1), "region"),
-      })),
+      hints,
+      regions: regionHints,
+      tagSizes: [...hints, ...regionHints].map(({ tag }) => tag.getBoundingClientRect()),
       beforeHover,
       typed: "",
       scrolling: null,
       pendingG: false,
     };
-    doc.body.append(host);
-    host.showPopover();
     describe();
     place();
 

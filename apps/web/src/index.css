@@ -3110,7 +3110,6 @@ code {
   line-height: 20px;
   color: var(--primary-foreground);
   background: var(--primary);
-  transform: translate(-50%, 4px);
 }
 /* While an area scrolls, the others stay visible but quiet. */
 .keyboard-hint-outline:not([hidden]) ~ .keyboard-hint-region:not([data-active]) {

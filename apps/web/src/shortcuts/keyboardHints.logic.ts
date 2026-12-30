@@ -16,6 +16,87 @@ export function isHintLetter(key: string): boolean {
   return key.length === 1 && HINT_LETTERS.includes(key);
 }
 
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+interface Position {
+  readonly left: number;
+  readonly top: number;
+}
+
+// Room for the 1px ring around each label.
+const LABEL_GAP_PX = 2;
+const MAX_POSITIONS_TRIED = 100;
+
+/**
+ * Where to put labels so that none covers another. Labels that fit stay where they are, and only
+ * then do the rest take the nearest free spot, so one move never sets off a chain of them.
+ */
+export function separateLabels(labels: ReadonlyArray<Position & Size>, bounds: Size): Position[] {
+  const taken: Array<Position & Size> = [];
+  const coverer = (label: Position & Size) =>
+    taken.find(
+      (other) =>
+        label.left < other.left + other.width + LABEL_GAP_PX &&
+        other.left < label.left + label.width + LABEL_GAP_PX &&
+        label.top < other.top + other.height + LABEL_GAP_PX &&
+        other.top < label.top + label.height + LABEL_GAP_PX,
+    );
+  const homes = labels.map(({ left, top, width, height }) => ({
+    left: Math.max(0, Math.min(left, bounds.width - width)),
+    top: Math.max(0, Math.min(top, bounds.height - height)),
+    width,
+    height,
+  }));
+  const fits = homes.map((home) => {
+    if (coverer(home)) return false;
+    taken.push(home);
+    return true;
+  });
+
+  const nearestFree = (home: Position & Size): Position & Size => {
+    const { width, height } = home;
+    const distance = ({ left, top }: Position) =>
+      Math.abs(left - home.left) + Math.abs(top - home.top);
+    const queue = [home];
+    const seen = new Set<string>();
+    for (let tried = 0; tried < MAX_POSITIONS_TRIED && queue.length > 0; tried++) {
+      const nearest = queue.reduce((best, next) => (distance(next) < distance(best) ? next : best));
+      queue.splice(queue.indexOf(nearest), 1);
+      const other = coverer(nearest);
+      if (!other) return nearest;
+      for (const next of [
+        { ...nearest, top: other.top + other.height + LABEL_GAP_PX },
+        { ...nearest, left: other.left + other.width + LABEL_GAP_PX },
+        { ...nearest, left: other.left - width - LABEL_GAP_PX },
+        { ...nearest, top: other.top - height - LABEL_GAP_PX },
+      ]) {
+        const key = `${next.left},${next.top}`;
+        if (
+          seen.has(key) ||
+          next.left < 0 ||
+          next.top < 0 ||
+          next.left + width > bounds.width ||
+          next.top + height > bounds.height
+        )
+          continue;
+        seen.add(key);
+        queue.push(next);
+      }
+    }
+    return home;
+  };
+
+  return homes.map((home, index) => {
+    if (fits[index]) return home;
+    const free = nearestFree(home);
+    taken.push(free);
+    return free;
+  });
+}
+
 export type ScrollMove =
   | {
       readonly unit: "line" | "half" | "page";
